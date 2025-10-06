@@ -78,22 +78,18 @@ class ExactJointEntropy(JointEntropy):
 
         pbar = tqdm(total=B, desc="ExactJointEntropy.compute_batch", leave=False)
 
-        @toma.execute.chunked(log_probs_B_K_C, initial_step=1024, dimension=0)
+        @toma.execute.chunked(log_probs_B_K_C, initial_step=32 * 1024, dimension=0)
         def chunked_joint_entropy(chunked_log_probs_b_K_C: torch.Tensor, start: int, end: int):
             chunked_probs_b_K_C = chunked_log_probs_b_K_C.exp()
             b = chunked_probs_b_K_C.shape[0]
 
-            probs_b_M_C = torch.empty(
-                (b, M, C),
-                dtype=self.joint_probs_M_K.dtype,
-                device=self.joint_probs_M_K.device,
-            )
-            for i in range(b):
-                torch.matmul(
-                    self.joint_probs_M_K,
-                    chunked_probs_b_K_C[i].to(self.joint_probs_M_K, non_blocking=True),
-                    out=probs_b_M_C[i],
+            joint_probs_b_M_K = self.joint_probs_M_K.unsqueeze(0).expand(b, -1, -1)
+
+            probs_b_M_C = torch.matmul(
+                joint_probs_b_M_K,
+                chunked_probs_b_K_C.to(joint_probs_b_M_K)
                 )
+
             probs_b_M_C /= K
 
             output_entropies_B[start:end].copy_(
@@ -216,20 +212,16 @@ class SampledJointEntropy(JointEntropy):
 
         pbar = tqdm(total=B, desc="SampledJointEntropy.compute_batch", leave=False)
 
-        @toma.execute.chunked(log_probs_B_K_C, initial_step=1024, dimension=0)
+        @toma.execute.chunked(log_probs_B_K_C, initial_step=32 * 1024, dimension=0)
         def chunked_joint_entropy(chunked_log_probs_b_K_C: torch.Tensor, start: int, end: int):
             b = chunked_log_probs_b_K_C.shape[0]
 
-            probs_b_M_C = torch.empty(
-                (b, M, C),
-                dtype=self.sampled_joint_probs_M_K.dtype,
-                device=self.sampled_joint_probs_M_K.device,
-            )
-            for i in range(b):
-                torch.matmul(
-                    self.sampled_joint_probs_M_K,
-                    chunked_log_probs_b_K_C[i].to(self.sampled_joint_probs_M_K, non_blocking=True).exp(),
-                    out=probs_b_M_C[i],
+            chunked_probs_b_K_C = chunked_log_probs_b_K_C.exp()
+            sampled_probs_b_M_K = self.sampled_joint_probs_M_K.unsqueeze(0).expand(b, -1, -1)
+
+            probs_b_M_C = torch.matmul(
+                sampled_probs_b_M_K,
+                chunked_probs_b_K_C.to(sampled_probs_b_M_K)
                 )
             probs_b_M_C /= K
 
